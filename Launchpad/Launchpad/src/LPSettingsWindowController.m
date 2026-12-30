@@ -21,6 +21,7 @@ typedef NS_ENUM(NSInteger, LPPendingAXFeature) {
     LPPendingAXFeatureNone     = 0,
     LPPendingAXFeaturePinch    = 1,
     LPPendingAXFeatureF4       = 2,
+    LPPendingAXFeatureFourFingerSwipeBlock = 3,
 };
 
 NSImage *LPCreateMenuBarIconImage(void) {
@@ -243,6 +244,7 @@ static NSString *LPHotkeyFormatted(NSInteger keyCode, NSEventModifierFlags mods)
     NSButton *_menuBarCheckbox;
     NSButton *_trackpadCheckbox;
     NSButton *_f4Checkbox;
+    NSButton *_fourFingerSwipeCheckbox;
     LPHotkeyRecorderView *_hotkeyRecorder;
     NSPopUpButton *_hotCornerPopup;
 }
@@ -407,6 +409,13 @@ static const CGFloat LPSettingsWidth = 420.0;
     NSView *indentedTrackpad = [self _indentedView:_trackpadCheckbox leftInset:18.0];
     NSView *indentedF4 = [self _indentedView:_f4Checkbox leftInset:18.0];
 
+    NSTextField *fourFingerHeading = [NSTextField labelWithString:LPLocalized(@"settings.while-open", @"While Launchpad is open:")];
+    fourFingerHeading.font = [NSFont systemFontOfSize:13.0];
+    fourFingerHeading.textColor = NSColor.labelColor;
+    _fourFingerSwipeCheckbox = [self _checkboxWithTitle:LPLocalized(@"settings.block-four-finger-swipes", @"Block four-finger swipes (Mission Control, App Exposé, and Spaces)")
+                                                   action:@selector(_fourFingerSwipeCheckboxChanged:)];
+    NSView *indentedFourFingerSwipe = [self _indentedView:_fourFingerSwipeCheckbox leftInset:18.0];
+
     // Hotkey & Hot Corner rows (clean Mac label + control)
     NSTextField *hotkeyHeading = [NSTextField labelWithString:LPLocalized(@"settings.hotkey.label", @"Keyboard shortcut:")];
     hotkeyHeading.font = [NSFont systemFontOfSize:13.0];
@@ -481,6 +490,8 @@ static const CGFloat LPSettingsWidth = 420.0;
         triggersHeading,
         indentedTrackpad,
         indentedF4,
+        fourFingerHeading,
+        indentedFourFingerSwipe,
         hotkeyHeading,
         indentedHotkey,
         cornerHeading,
@@ -499,6 +510,8 @@ static const CGFloat LPSettingsWidth = 420.0;
     [stack setCustomSpacing:8.0 afterView:triggersHeading];
     [stack setCustomSpacing:7.0 afterView:indentedTrackpad];
     [stack setCustomSpacing:16.0 afterView:indentedF4];
+    [stack setCustomSpacing:7.0 afterView:fourFingerHeading];
+    [stack setCustomSpacing:16.0 afterView:indentedFourFingerSwipe];
     [stack setCustomSpacing:6.0 afterView:hotkeyHeading];
     [stack setCustomSpacing:14.0 afterView:indentedHotkey];
     [stack setCustomSpacing:6.0 afterView:cornerHeading];
@@ -576,6 +589,7 @@ static const CGFloat LPSettingsWidth = 420.0;
 
     // Five-Finger Pinch requires Accessibility; System F4 Key works via Carbon RegisterEventHotKey without AX.
     _trackpadCheckbox.state = (trusted && _triggers.fiveFingerPinchEnabled) ? NSControlStateValueOn : NSControlStateValueOff;
+    _fourFingerSwipeCheckbox.state = (trusted && _triggers.fourFingerSwipeBlockingEnabled) ? NSControlStateValueOn : NSControlStateValueOff;
     _f4Checkbox.state       = _triggers.launchpadKeyEnabled ? NSControlStateValueOn : NSControlStateValueOff;
 }
 
@@ -604,9 +618,12 @@ static const CGFloat LPSettingsWidth = 420.0;
         [self showSettingsWindow];
     }
     if (_accessSheet || self.window.attachedSheet) return;
-    LPAccessFeature feature = (_pendingAXFeature == LPPendingAXFeatureF4)
-        ? LPAccessFeatureF4Key
-        : LPAccessFeatureTrackpadPinch;
+    LPAccessFeature feature = LPAccessFeatureTrackpadPinch;
+    if (_pendingAXFeature == LPPendingAXFeatureF4) {
+        feature = LPAccessFeatureF4Key;
+    } else if (_pendingAXFeature == LPPendingAXFeatureFourFingerSwipeBlock) {
+        feature = LPAccessFeatureFourFingerSwipeBlock;
+    }
     _accessSheet = [[LPAccessibilitySheetController alloc] initWithFeature:feature];
     [self _startPollingAccess];
     [self.window beginSheet:_accessSheet.window completionHandler:^(NSModalResponse response) {
@@ -662,6 +679,17 @@ static const CGFloat LPSettingsWidth = 420.0;
         return;
     }
     _triggers.fiveFingerPinchEnabled = wantsOn;
+}
+
+- (void)_fourFingerSwipeCheckboxChanged:(NSButton *)sender {
+    BOOL wantsOn = (sender.state == NSControlStateValueOn);
+    if (wantsOn && ![self _accessTrusted]) {
+        sender.state = NSControlStateValueOff;
+        _pendingAXFeature = LPPendingAXFeatureFourFingerSwipeBlock;
+        [self presentAccessibilitySheet];
+        return;
+    }
+    _triggers.fourFingerSwipeBlockingEnabled = wantsOn;
 }
 
 - (void)_f4CheckboxChanged:(NSButton *)sender {
@@ -751,6 +779,8 @@ static const CGFloat LPSettingsWidth = 420.0;
         }
         if (_pendingAXFeature == LPPendingAXFeaturePinch) {
             _triggers.fiveFingerPinchEnabled = YES;
+        } else if (_pendingAXFeature == LPPendingAXFeatureFourFingerSwipeBlock) {
+            _triggers.fourFingerSwipeBlockingEnabled = YES;
         }
         _pendingAXFeature = LPPendingAXFeatureNone;
     }
