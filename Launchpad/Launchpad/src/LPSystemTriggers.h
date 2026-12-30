@@ -31,7 +31,6 @@
 @interface LPSystemTriggers : NSObject
 @property (nonatomic, weak) LPSpringboard *springboard;
 @property (nonatomic, assign) BOOL fiveFingerPinchEnabled;
-@property (nonatomic, assign) BOOL fourFingerSwipeBlockingEnabled;
 @property (nonatomic, assign) BOOL hotCornersEnabled;
 @property (nonatomic, assign) BOOL launchpadKeyEnabled;
 // Custom corner bitmask (bit 0=TL, bit 1=TR, bit 2=BL, bit 3=BR) in addition to macOS system wvous prefs
