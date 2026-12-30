@@ -279,12 +279,9 @@ static const CGFloat LPHelpInset = 16.0;
     NSFont *bodyFont = [NSFont systemFontOfSize:13.0];
 
     BOOL isF4 = (feature == LPAccessFeatureF4Key);
-    BOOL isFourFingerSwipeBlock = (feature == LPAccessFeatureFourFingerSwipeBlock);
     NSString *titleString = isF4
         ? LPLocalized(@"gesture-access.f4.title", @"Use the F4 key with Launchpad")
-        : (isFourFingerSwipeBlock
-            ? LPLocalized(@"gesture-access.four-finger-swipe.title", @"Block four-finger system swipes while Launchpad is open")
-            : LPLocalized(@"gesture-access.pinch.title", @"Use trackpad gestures with Launchpad"));
+        : LPLocalized(@"gesture-access.pinch.title", @"Use trackpad gestures with Launchpad");
 
     NSString *subtitle = nil;
     switch (LPAccessCurrentKind()) {
@@ -292,31 +289,22 @@ static const CGFloat LPHelpInset = 16.0;
             subtitle = isF4
                 ? LPLocalized(@"gesture-access.f4.subtitle.accessibility",
                               @"Enable Accessibility access for Launchpad to open Launchpad with the F4 key.")
-                : (isFourFingerSwipeBlock
-                    ? LPLocalized(@"gesture-access.four-finger-swipe.subtitle.accessibility",
-                                  @"Enable Accessibility access so Launchpad can block four-finger Mission Control, App Exposé, and Space-switching swipes while it is open.")
-                    : LPLocalized(@"gesture-access.pinch.subtitle.accessibility",
-                                  @"Enable Accessibility access for Launchpad to use five-finger trackpad pinch gestures without conflicting with system gestures."));
+                : LPLocalized(@"gesture-access.pinch.subtitle.accessibility",
+                              @"Enable Accessibility access for Launchpad to use five-finger trackpad pinch gestures without conflicting with system gestures.");
             break;
         case LPAccessKindDeviceControl:
             subtitle = isF4
                 ? LPLocalized(@"gesture-access.f4.subtitle.device-control",
                               @"Enable Device Control and Data Access for Launchpad to open Launchpad with the F4 key.")
-                : (isFourFingerSwipeBlock
-                    ? LPLocalized(@"gesture-access.four-finger-swipe.subtitle.device-control",
-                                  @"Enable Device Control and Data Access so Launchpad can block four-finger Mission Control, App Exposé, and Space-switching swipes while it is open.")
-                    : LPLocalized(@"gesture-access.pinch.subtitle.device-control",
-                                  @"Enable Device Control and Data Access for Launchpad to use five-finger trackpad pinch gestures without conflicting with system gestures."));
+                : LPLocalized(@"gesture-access.pinch.subtitle.device-control",
+                              @"Enable Device Control and Data Access for Launchpad to use five-finger trackpad pinch gestures without conflicting with system gestures.");
             break;
         case LPAccessKindProtectionOverride:
             subtitle = isF4
                 ? LPLocalized(@"gesture-access.f4.subtitle.protection-override",
                               @"Add Launchpad to System & App Protection Override to open Launchpad with the F4 key.")
-                : (isFourFingerSwipeBlock
-                    ? LPLocalized(@"gesture-access.four-finger-swipe.subtitle.protection-override",
-                                  @"Add Launchpad to System & App Protection Override so it can block four-finger Mission Control, App Exposé, and Space-switching swipes while it is open.")
-                    : LPLocalized(@"gesture-access.pinch.subtitle.protection-override",
-                                  @"Add Launchpad to System & App Protection Override to use five-finger trackpad pinch gestures without conflicting with system gestures."));
+                : LPLocalized(@"gesture-access.pinch.subtitle.protection-override",
+                              @"Add Launchpad to System & App Protection Override to use five-finger trackpad pinch gestures without conflicting with system gestures.");
             break;
     }
 
