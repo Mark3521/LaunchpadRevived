@@ -456,7 +456,7 @@ static CGEventRef LPActiveEventTapCallback(CGEventTapProxy proxy, CGEventType ty
 
     // 2. System 4/5-finger trackpad pinch/spread event (CGEventType 30 = NSEventTypeMagnify)
     //    WindowServer delivers system 4/5-finger Launchpad/Show-Desktop pinch events with momentumPhase == 8
-    //    (leaving 2-finger zoom [momentumPhase == 0] and 4-finger Mission Control / App Expose / Space swipes [momentumPhase == 4] untouched).
+    //    (leaving 2-finger zoom [momentumPhase == 0] untouched; 4-finger system swipes are handled below).
     if ((uint32_t)type == 30 /* NSEventTypeMagnify */ && triggers.fiveFingerPinchEnabled) {
         NSEvent *nsEv = [NSEvent eventWithCGEvent:event];
         if (nsEv && [triggers _handleSystemMagnifyCGEvent:event nsEvent:nsEv]) {
@@ -767,8 +767,7 @@ static UInt32 LPCarbonModifiersFromCocoa(NSEventModifierFlags flags) {
     NSEventPhase mp = nsEvent.momentumPhase;
 
     // WindowServer carries macOS's 4/5-finger Launchpad / Show Desktop pinch/spread in momentumPhase == 8.
-    // momentumPhase == 4 is 4-finger Mission Control / App Expose / Space swipes, and 0 is normal 2-finger zoom.
-    // Four-finger Mission Control, App Exposé, and Space swipes use momentumPhase == 4.
+    // momentumPhase == 4 is 4-finger Mission Control / App Exposé / Space swipes; 0 is normal 2-finger zoom.
     // Reuse the event tap already installed for five-finger pinch. Capture whether Launchpad
     // is visible at gesture start and keep that decision through Ended/Cancelled.
     if (mp == 4) {
