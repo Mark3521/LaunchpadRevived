@@ -17,7 +17,6 @@ typedef NS_ENUM(NSInteger, LPAccessKind) {
 typedef NS_ENUM(NSInteger, LPAccessFeature) {
     LPAccessFeatureTrackpadPinch = 0,
     LPAccessFeatureF4Key         = 1,
-    LPAccessFeatureFourFingerSwipeBlock = 2,
 };
 
 FOUNDATION_EXTERN NSString *LPLocalized(NSString *key, NSString *fallback);
