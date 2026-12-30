@@ -751,6 +751,7 @@ static const CGFloat LPSettingsWidth = 420.0;
         }
         if (_pendingAXFeature == LPPendingAXFeaturePinch) {
             _triggers.fiveFingerPinchEnabled = YES;
+        }
         _pendingAXFeature = LPPendingAXFeatureNone;
     }
 
