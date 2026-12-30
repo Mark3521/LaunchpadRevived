@@ -329,6 +329,7 @@ typedef NS_ENUM(NSInteger, LPCustomGestureState) {
 
 // UserDefaults keys
 static NSString * const kLPPrefPinchEnabled = @"LPRevivedFiveFingerPinchEnabled";
+static NSString * const kLPPrefFourFingerSwipeBlocking = @"LPRevivedFourFingerSwipeBlockingEnabled";
 static NSString * const kLPPrefF4Enabled = @"LPRevivedF4KeyEnabled";
 static NSString * const kLPPrefHotkeyKeyCode = @"LPRevivedHotkeyKeyCode";
 static NSString * const kLPPrefHotkeyModifiers = @"LPRevivedHotkeyModifiers";
@@ -347,6 +348,7 @@ static NSString * const kLPPrefHotCornersMask = @"LPRevivedCustomHotCornersMask"
     BOOL _swallowedF4Down;
     uint16_t _swallowedF4KeyCode;
     BOOL _lastKnownAXTrusted;
+    BOOL _swallowFourFingerSwipe;
 }
 - (BOOL)_handleSystemMagnifyCGEvent:(CGEventRef)cgEvent nsEvent:(NSEvent *)nsEvent;
 - (void)_handleCustomGestureNSEvent:(NSEvent *)nsEvent;
@@ -456,7 +458,9 @@ static CGEventRef LPActiveEventTapCallback(CGEventTapProxy proxy, CGEventType ty
     // 2. System 4/5-finger trackpad pinch/spread event (CGEventType 30 = NSEventTypeMagnify)
     //    WindowServer delivers system 4/5-finger Launchpad/Show-Desktop pinch events with momentumPhase == 8
     //    (leaving 2-finger zoom [momentumPhase == 0] and 4-finger Mission Control / App Expose / Space swipes [momentumPhase == 4] untouched).
-    if ((uint32_t)type == 30 /* NSEventTypeMagnify */ && triggers.fiveFingerPinchEnabled) {
+    if ((uint32_t)type == 30 /* NSEventTypeMagnify */ &&
+        (triggers.fiveFingerPinchEnabled ||
+         (triggers.fourFingerSwipeBlockingEnabled && [triggers.springboard visible]))) {
         NSEvent *nsEv = [NSEvent eventWithCGEvent:event];
         if (nsEv && [triggers _handleSystemMagnifyCGEvent:event nsEvent:nsEv]) {
             return NULL; // Intercepted & owned by Launchpad
@@ -543,6 +547,11 @@ static UInt32 LPCarbonModifiersFromCocoa(NSEventModifierFlags flags) {
             _launchpadKeyEnabled = NO;
         }
 
+        // Block four-finger system swipes while Launchpad is visible by default.
+        _fourFingerSwipeBlockingEnabled = ([ud objectForKey:kLPPrefFourFingerSwipeBlocking] != nil)
+            ? [ud boolForKey:kLPPrefFourFingerSwipeBlocking]
+            : YES;
+
         if ([ud objectForKey:kLPPrefHotkeyKeyCode] != nil) {
             _hotkeyKeyCode = [ud integerForKey:kLPPrefHotkeyKeyCode];
             _hotkeyModifiers = (NSEventModifierFlags)[ud integerForKey:kLPPrefHotkeyModifiers];
@@ -568,6 +577,12 @@ static UInt32 LPCarbonModifiersFromCocoa(NSEventModifierFlags flags) {
 - (void)setFiveFingerPinchEnabled:(BOOL)enabled {
     _fiveFingerPinchEnabled = enabled;
     [[NSUserDefaults standardUserDefaults] setBool:enabled forKey:kLPPrefPinchEnabled];
+    [self refreshEventTaps];
+}
+
+- (void)setFourFingerSwipeBlockingEnabled:(BOOL)enabled {
+    _fourFingerSwipeBlockingEnabled = enabled;
+    [[NSUserDefaults standardUserDefaults] setBool:enabled forKey:kLPPrefFourFingerSwipeBlocking];
     [self refreshEventTaps];
 }
 
@@ -625,7 +640,7 @@ static UInt32 LPCarbonModifiersFromCocoa(NSEventModifierFlags flags) {
     (void)note;
     dispatch_async(dispatch_get_main_queue(), ^{
         BOOL trusted = AXIsProcessTrusted();
-        BOOL wantsActiveTap = (self->_launchpadKeyEnabled || self->_fiveFingerPinchEnabled);
+        BOOL wantsActiveTap = (self->_launchpadKeyEnabled || self->_fiveFingerPinchEnabled || self->_fourFingerSwipeBlockingEnabled);
         BOOL tapMissing = (trusted && wantsActiveTap && self->_activeEventTap == NULL);
         if (trusted != self->_lastKnownAXTrusted || tapMissing) {
             [self refreshEventTaps];
@@ -639,6 +654,7 @@ static UInt32 LPCarbonModifiersFromCocoa(NSEventModifierFlags flags) {
     [self _stopEventTaps];
     [self _resetSystemGestureState];
     [self _resetCustomGestureState];
+    _swallowFourFingerSwipe = NO;
 
     // 1. Hardware F4 / Search / Launchpad keycodes (177, 131, 130, 129 + Shift slow-motion)
     //    via Carbon RegisterEventHotKey + in-memory symbolic hotkey suppression (187, 173, 174).
@@ -664,7 +680,7 @@ static UInt32 LPCarbonModifiersFromCocoa(NSEventModifierFlags flags) {
     //    CGEventType 30 (NSEventTypeMagnify) system 4/5-finger pinch/spread.
     CGEventMask activeMask = 0;
     if (_launchpadKeyEnabled) activeMask |= (1ULL << 14);
-    if (_fiveFingerPinchEnabled) activeMask |= (1ULL << 30);
+    if (_fiveFingerPinchEnabled || _fourFingerSwipeBlockingEnabled) activeMask |= (1ULL << 30);
 
     if (activeMask != 0) {
         _activeEventTap = CGEventTapCreate(kCGSessionEventTap,
@@ -677,8 +693,8 @@ static UInt32 LPCarbonModifiersFromCocoa(NSEventModifierFlags flags) {
             _activeEventTapSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, _activeEventTap, 0);
             CFRunLoopAddSource(CFRunLoopGetMain(), _activeEventTapSource, kCFRunLoopCommonModes);
             CGEventTapEnable(_activeEventTap, true);
-            os_log_info(LPLogSpringboard(), "Active CGEventTap installed at session (mask=0x%llx, pinch=%d, f4=%d)",
-                        (unsigned long long)activeMask, _fiveFingerPinchEnabled, _launchpadKeyEnabled);
+            os_log_info(LPLogSpringboard(), "Active CGEventTap installed at session (mask=0x%llx, pinch=%d, fourFingerSwipeBlock=%d, f4=%d)",
+                        (unsigned long long)activeMask, _fiveFingerPinchEnabled, _fourFingerSwipeBlockingEnabled, _launchpadKeyEnabled);
         } else {
             os_log_error(LPLogSpringboard(), "Failed to create active CGEventTap (AXTrusted=%d)", trusted);
         }
@@ -765,11 +781,29 @@ static UInt32 LPCarbonModifiersFromCocoa(NSEventModifierFlags flags) {
 
     // WindowServer carries macOS's 4/5-finger Launchpad / Show Desktop pinch/spread in momentumPhase == 8.
     // momentumPhase == 4 is 4-finger Mission Control / App Expose / Space swipes, and 0 is normal 2-finger zoom.
-    // Pass all non-8 events straight through unless our custom fallback gesture is actively consuming touches.
+    // Four-finger Mission Control, App Exposé, and Space swipes use momentumPhase == 4.
+    // Capture the decision at gesture start and keep swallowing through Ended/Cancelled,
+    // even if Launchpad's visibility changes before the gesture finishes.
     if (mp == 4) {
-        return (_customState == LPCustomGestureActive);
+        BOOL isBegan = ((nsEvent.phase & NSEventPhaseBegan) != 0);
+        BOOL isEnded = ((nsEvent.phase & NSEventPhaseEnded) != 0);
+        BOOL isCancelled = ((nsEvent.phase & NSEventPhaseCancelled) != 0);
+        if (isBegan) {
+            _swallowFourFingerSwipe = self.fourFingerSwipeBlockingEnabled && [self.springboard visible];
+        } else if (!_swallowFourFingerSwipe && self.fourFingerSwipeBlockingEnabled && [self.springboard visible]) {
+            // Some macOS builds omit a separate Began event for this event family.
+            _swallowFourFingerSwipe = YES;
+        }
+        BOOL swallow = _swallowFourFingerSwipe || (_customState == LPCustomGestureActive);
+        if (isEnded || isCancelled) {
+            _swallowFourFingerSwipe = NO;
+        }
+        return swallow;
     }
-    if (mp != 8) {
+
+    // Only handle the 4/5-finger pinch/spread stream when that feature is enabled.
+    // The event tap also receives type 30 for four-finger swipe suppression.
+    if (mp != 8 || !self.fiveFingerPinchEnabled) {
         return NO;
     }
 
