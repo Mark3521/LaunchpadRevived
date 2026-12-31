@@ -599,6 +599,7 @@ static CGRect CGSGlobalToAppKitRect(CGRect cgRect) {
         _nativeSearchField.continuous = YES;
         _nativeSearchField.target = self;
         _nativeSearchField.action = @selector(_nativeSearchFieldChanged:);
+        _nativeSearchField.delegate = (id<NSTextFieldDelegate>)self;
         [_hostView addSubview:_nativeSearchField];
     }
     _nativeSearchField.frame = frame;
@@ -620,6 +621,12 @@ static CGRect CGSGlobalToAppKitRect(CGRect cgRect) {
                                                       userInfo:@{@"value": field.stringValue ?: @""}];
 }
 
+- (void)controlTextDidChange:(NSNotification *)notification {
+    if (notification.object == _nativeSearchField) {
+        [self _nativeSearchFieldChanged:_nativeSearchField];
+    }
+}
+
 - (BOOL)_nativeSearchFieldIsFirstResponder {
     if (!_nativeSearchField || !_nsWindow) return NO;
     if (_nsWindow.firstResponder == _nativeSearchField) return YES;
@@ -628,7 +635,7 @@ static CGRect CGSGlobalToAppKitRect(CGRect cgRect) {
 }
 
 - (BOOL)_shouldRouteKeyEventToNativeSearchField:(NSEvent *)event {
-    if (_isDragOverlay || !_nativeSearchField || !_orderedOn) return NO;
+    if (_isDragOverlay || !_nativeSearchField || !_nsWindow.isVisible) return NO;
     if (event.type != NSEventTypeKeyDown && event.type != NSEventTypeKeyUp) return NO;
     // Keep Launchpad's established Return/Escape/Tab and Cmd+Q handling intact.
     if (event.keyCode == 36 || event.keyCode == 76 || event.keyCode == 53 || event.keyCode == 48) return NO;
@@ -640,8 +647,15 @@ static CGRect CGSGlobalToAppKitRect(CGRect cgRect) {
         if (characters.length > 0) {
             unichar first = [characters characterAtIndex:0];
             if (![[NSCharacterSet controlCharacterSet] characterIsMember:first]) {
-                [_nsWindow makeFirstResponder:_nativeSearchField];
-                active = YES;
+                // Becoming first responder alone does not always start NSTextField
+                // editing when the key event is intercepted at the window level.
+                // selectText: explicitly installs AppKit's shared field editor so
+                // interpretKeyEvents: and the active input method receive this key.
+                BOOL becameFirstResponder = [_nsWindow makeFirstResponder:_nativeSearchField];
+                if (becameFirstResponder) {
+                    [_nativeSearchField selectText:nil];
+                    active = [self _nativeSearchFieldIsFirstResponder];
+                }
             }
         }
     }
