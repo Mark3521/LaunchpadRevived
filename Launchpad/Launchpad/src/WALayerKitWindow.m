@@ -397,7 +397,7 @@ static CGRect CGSGlobalToAppKitRect(CGRect cgRect) {
     BOOL _inEventDispatch;
     NSDraggingSession *_activeExternalDragSession;
     BOOL _externalDragDeletable;
-    NSSearchField *_nativeSearchField;
+    NSTextField *_nativeSearchField;
     NSDragOperation _lastExternalDragOperation;
     NSURL *_pendingExternalDragURL;
     BOOL _pendingExternalDragDeletable;
@@ -565,15 +565,22 @@ static CGRect CGSGlobalToAppKitRect(CGRect cgRect) {
     if (_isDragOverlay || !_hostView) return;
     NSValue *value = notification.userInfo[@"frame"];
     if (![value isKindOfClass:[NSValue class]]) return;
-    NSRect frame = value.rectValue;
-    // Keep the native editor between the existing magnifier and cancel glyphs.
+    CALayer *searchLayer = notification.userInfo[@"layer"];
+    if (![searchLayer isKindOfClass:[CALayer class]]) return;
+    // ECSBLayer is nested inside the hosted Launchpad layer tree. Convert the
+    // search field's bounds into the window root layer before placing the AppKit
+    // editor; using searchLayer.frame directly only gives parent-local coordinates.
+    CGRect frame = [_rootLayer convertRect:searchLayer.bounds fromLayer:searchLayer];
+    // Keep the native editor between the original Launchpad magnifier and clear glyph.
     frame.origin.x += 27.0;
     frame.size.width = MAX(40.0, frame.size.width - 54.0);
     frame.origin.y += 1.0;
     frame.size.height = MAX(18.0, frame.size.height - 2.0);
 
     if (!_nativeSearchField) {
-        _nativeSearchField = [[NSSearchField alloc] initWithFrame:frame];
+        // NSTextField provides AppKit's complete input-method/field-editor pipeline
+        // without drawing a second search icon or clear button over Launchpad's art.
+        _nativeSearchField = [[NSTextField alloc] initWithFrame:frame];
         _nativeSearchField.bordered = NO;
         _nativeSearchField.bezeled = NO;
         _nativeSearchField.drawsBackground = NO;
@@ -583,7 +590,6 @@ static CGRect CGSGlobalToAppKitRect(CGRect cgRect) {
         _nativeSearchField.placeholderString = @"";
         _nativeSearchField.cell.usesSingleLineMode = YES;
         _nativeSearchField.cell.scrollable = YES;
-        ((NSSearchFieldCell *)_nativeSearchField.cell).sendsSearchStringImmediately = YES;
         _nativeSearchField.continuous = YES;
         _nativeSearchField.target = self;
         _nativeSearchField.action = @selector(_nativeSearchFieldChanged:);
