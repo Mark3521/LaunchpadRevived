@@ -397,7 +397,7 @@ static CGRect CGSGlobalToAppKitRect(CGRect cgRect) {
     BOOL _inEventDispatch;
     NSDraggingSession *_activeExternalDragSession;
     BOOL _externalDragDeletable;
-    NSTextField *_nativeSearchField;
+    NSSearchField *_nativeSearchField;
     NSDragOperation _lastExternalDragOperation;
     NSURL *_pendingExternalDragURL;
     BOOL _pendingExternalDragDeletable;
@@ -579,12 +579,35 @@ static CGRect CGSGlobalToAppKitRect(CGRect cgRect) {
         ((NSSearchFieldCell *)_nativeSearchField.cell).sendsSearchStringImmediately = YES;
         _nativeSearchField.continuous = YES;
         _nativeSearchField.placeholderString = NSLocalizedString(@"Search", nil);
+        // A translucent system-style search field lets the Launchpad wallpaper
+        // subtly show through instead of presenting an opaque white capsule.
+        NSSearchFieldCell *searchCell = (NSSearchFieldCell *)_nativeSearchField.cell;
+        searchCell.drawsBackground = YES;
+        searchCell.backgroundColor = [[NSColor windowBackgroundColor] colorWithAlphaComponent:0.68];
+        _nativeSearchField.wantsLayer = YES;
+        _nativeSearchField.layer.masksToBounds = YES;
+        _nativeSearchField.alphaValue = _orderedOn ? 1.0 : 0.0;
         _nativeSearchField.target = self;
         _nativeSearchField.action = @selector(_nativeSearchFieldChanged:);
         _nativeSearchField.delegate = (id<NSTextFieldDelegate>)self;
         [_hostView addSubview:_nativeSearchField];
     }
     _nativeSearchField.frame = frame;
+}
+
+- (void)_animateNativeSearchFieldVisible:(BOOL)visible {
+    if (!_nativeSearchField) return;
+    // Match the soft Launchpad presentation without delaying its interactive
+    // hit target: fade the native control in/out over the same short interval.
+    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
+        context.duration = 0.28;
+        context.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+        _nativeSearchField.animator.alphaValue = visible ? 1.0 : 0.0;
+    } completionHandler:^{
+        if (!visible && !_orderedOn) {
+            _nativeSearchField.alphaValue = 0.0;
+        }
+    }];
 }
 
 - (void)_updateNativeSearchFieldValue:(NSNotification *)notification {
@@ -702,6 +725,7 @@ static CGRect CGSGlobalToAppKitRect(CGRect cgRect) {
     // CGSWindowOrderingMode: kCGSOrderOut = 0, kCGSOrderAbove = 1, kCGSOrderBelow = -1
     if (arg1 == 0) {
         _orderedOn = NO;
+        [self _animateNativeSearchFieldVisible:NO];
         if (!_isDragOverlay) {
             [self _cancelMenuBarAnimTimer];
             [_nsWindow stopAppSwitcherWatch];
@@ -717,6 +741,9 @@ static CGRect CGSGlobalToAppKitRect(CGRect cgRect) {
         [_nsWindow orderOut:nil];
     } else {
         _orderedOn = YES;
+        if (!_isDragOverlay) {
+            [self _animateNativeSearchFieldVisible:YES];
+        }
         if (_isDragOverlay) {
             [_nsWindow orderFrontRegardless];
         } else {
