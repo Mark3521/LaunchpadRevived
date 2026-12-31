@@ -581,6 +581,12 @@ static CGRect CGSGlobalToAppKitRect(CGRect cgRect) {
         // NSTextField provides AppKit's complete input-method/field-editor pipeline
         // without drawing a second search icon or clear button over Launchpad's art.
         _nativeSearchField = [[NSTextField alloc] initWithFrame:frame];
+        // NSTextField is non-editable by default. Without explicitly enabling
+        // editing, AppKit can route keyboard activity inconsistently and the
+        // field editor will not render the typed string even though Launchpad's
+        // legacy search observer may still receive key events.
+        _nativeSearchField.editable = YES;
+        _nativeSearchField.selectable = YES;
         _nativeSearchField.bordered = NO;
         _nativeSearchField.bezeled = NO;
         _nativeSearchField.drawsBackground = NO;
@@ -608,7 +614,7 @@ static CGRect CGSGlobalToAppKitRect(CGRect cgRect) {
 }
 
 - (void)_nativeSearchFieldChanged:(id)sender {
-    NSSearchField *field = (NSSearchField *)sender;
+    NSTextField *field = (NSTextField *)sender;
     [[NSNotificationCenter defaultCenter] postNotificationName:LPNativeSearchValueNotification
                                                         object:nil
                                                       userInfo:@{@"value": field.stringValue ?: @""}];
