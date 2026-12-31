@@ -367,6 +367,27 @@ static CGRect CGSGlobalToAppKitRect(CGRect cgRect) {
                       cgRect.size.height);
 }
 
+// macOS handles four-/five-finger horizontal navigation at the session level.
+// While Launchpad is visible, swallow the private navigation-gesture event (type 16)
+// before Mission Control can turn it into a Space switch.
+static CGEventRef LPLaunchpadGestureEventTapCallback(CGEventTapProxy proxy,
+                                                      CGEventType type,
+                                                      CGEventRef event,
+                                                      void *userInfo) {
+    (void)proxy;
+    WALayerKitWindow *window = (__bridge WALayerKitWindow *)userInfo;
+    if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
+        return event;
+    }
+    if (type == (CGEventType)29 && window && gActiveSpringboard && [gActiveSpringboard visible]) {
+        int64_t gestureType = CGEventGetIntegerValueField(event, (CGEventField)0x6e);
+        if (gestureType == 16) {
+            return NULL;
+        }
+    }
+    return event;
+}
+
 @implementation WALayerKitWindow {
     LPFullscreenOverlayWindow *_nsWindow;
     LPFullscreenOverlayView *_hostView;
@@ -387,6 +408,8 @@ static CGRect CGSGlobalToAppKitRect(CGRect cgRect) {
     NSDragOperation _lastExternalDragOperation;
     NSURL *_pendingExternalDragURL;
     BOOL _pendingExternalDragDeletable;
+    CFMachPortRef _launchpadGestureEventTap;
+    CFRunLoopSourceRef _launchpadGestureEventTapSource;
 }
 
 - (id)layer {
@@ -585,10 +608,49 @@ static CGRect CGSGlobalToAppKitRect(CGRect cgRect) {
     _nsWindow.alphaValue = arg1;
 }
 
+- (void)_startLaunchpadGestureEventTap {
+    if (_isDragOverlay || _launchpadGestureEventTap) return;
+    CGEventMask mask = CGEventMaskBit((CGEventType)29);
+    _launchpadGestureEventTap = CGEventTapCreate(kCGSessionEventTap,
+                                                  kCGHeadInsertEventTap,
+                                                  kCGEventTapOptionDefault,
+                                                  mask,
+                                                  LPLaunchpadGestureEventTapCallback,
+                                                  (__bridge void *)self);
+    if (!_launchpadGestureEventTap) {
+        os_log_error(OS_LOG_DEFAULT, "Unable to create Launchpad gesture event tap; check Input Monitoring permissions.");
+        return;
+    }
+    _launchpadGestureEventTapSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, _launchpadGestureEventTap, 0);
+    if (!_launchpadGestureEventTapSource) {
+        CFRelease(_launchpadGestureEventTap);
+        _launchpadGestureEventTap = NULL;
+        return;
+    }
+    CFRunLoopAddSource(CFRunLoopGetMain(), _launchpadGestureEventTapSource, kCFRunLoopCommonModes);
+    CGEventTapEnable(_launchpadGestureEventTap, true);
+}
+
+- (void)_stopLaunchpadGestureEventTap {
+    if (_launchpadGestureEventTap) {
+        CGEventTapEnable(_launchpadGestureEventTap, false);
+    }
+    if (_launchpadGestureEventTapSource) {
+        CFRunLoopRemoveSource(CFRunLoopGetMain(), _launchpadGestureEventTapSource, kCFRunLoopCommonModes);
+        CFRelease(_launchpadGestureEventTapSource);
+        _launchpadGestureEventTapSource = NULL;
+    }
+    if (_launchpadGestureEventTap) {
+        CFRelease(_launchpadGestureEventTap);
+        _launchpadGestureEventTap = NULL;
+    }
+}
+
 - (void)order:(int)arg1 otherWindow:(unsigned int)arg2 {
     // CGSWindowOrderingMode: kCGSOrderOut = 0, kCGSOrderAbove = 1, kCGSOrderBelow = -1
     if (arg1 == 0) {
         _orderedOn = NO;
+        [self _stopLaunchpadGestureEventTap];
         if (!_isDragOverlay) {
             [self _cancelMenuBarAnimTimer];
             [_nsWindow stopAppSwitcherWatch];
@@ -604,6 +666,7 @@ static CGRect CGSGlobalToAppKitRect(CGRect cgRect) {
         [_nsWindow orderOut:nil];
     } else {
         _orderedOn = YES;
+        [self _startLaunchpadGestureEventTap];
         if (_isDragOverlay) {
             [_nsWindow orderFrontRegardless];
         } else {
