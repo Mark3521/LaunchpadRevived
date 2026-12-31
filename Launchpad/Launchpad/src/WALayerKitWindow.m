@@ -583,7 +583,7 @@ static CGRect CGSGlobalToAppKitRect(CGRect cgRect) {
         _nativeSearchField.placeholderString = @"";
         _nativeSearchField.cell.usesSingleLineMode = YES;
         _nativeSearchField.cell.scrollable = YES;
-        _nativeSearchField.cell.sendsSearchStringImmediately = YES;
+        ((NSSearchFieldCell *)_nativeSearchField.cell).sendsSearchStringImmediately = YES;
         _nativeSearchField.continuous = YES;
         _nativeSearchField.target = self;
         _nativeSearchField.action = @selector(_nativeSearchFieldChanged:);
