@@ -143,13 +143,49 @@ static NSString * const LPNativeSearchValueNotification = @"com.mac.launchpad.na
 }
 
 - (void)setSearchString:(id)searchString {
-    if (_searchString == searchString && [_searchString isEqualToString:searchString]) {
+    NSString *newValue = [searchString isKindOfClass:[NSString class]] ? [searchString copy] : @"";
+    if ([_searchString isEqualToString:newValue]) {
         return;
     }
-    _searchString = [searchString copy] ?: @"";
+
+    _searchString = newValue;
     _searchStringBeingSet = YES;
     [_searchTextInputLayer setStringValue:_searchString];
     _searchStringBeingSet = NO;
+
+    // The old KVO-based search callback is intentionally suppressed above while
+    // synchronizing the hidden legacy text layer. Invoke the original pager
+    // search handler explicitly for native-field edits instead.
+    if (_searchStringTimer) {
+        dispatch_source_cancel(_searchStringTimer);
+        _searchStringTimer = nil;
+    }
+
+    void (^applySearch)(void) = ^{
+        ECSBPager *pager = (ECSBPager *)self->_pager;
+        id handler = [pager handler];
+        if (self->_searchString.length == 0) {
+            if ([handler respondsToSelector:@selector(searchTextCleared)]) {
+                [handler searchTextCleared];
+            }
+        } else {
+            if ([handler respondsToSelector:@selector(searchTextChanged:)]) {
+                [handler searchTextChanged:self->_searchString];
+            }
+        }
+        self->_searchStringTimer = nil;
+    };
+
+    if (_searchString.length == 0) {
+        applySearch();
+    } else {
+        dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+        dispatch_source_set_event_handler(timer, applySearch);
+        dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, 150000000LL), DISPATCH_TIME_FOREVER, 0);
+        dispatch_resume(timer);
+        _searchStringTimer = timer;
+    }
+
     [[NSNotificationCenter defaultCenter] postNotificationName:LPNativeSearchValueNotification
                                                         object:nil
                                                       userInfo:@{@"value": _searchString}];
