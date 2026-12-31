@@ -108,9 +108,10 @@ static NSString * const LPNativeSearchValueNotification = @"com.mac.launchpad.na
         CGColorRelease(white);
         [_searchTextInputLayer setEventDelegate:self];
         [_searchTextInputLayer addObserver:self forKeyPath:@"stringValue" options:0 context:NULL];
-        // The original CALayer remains responsible for the Launchpad search artwork,
-        // while AppKit owns the editable text and input-method composition.
-        [(CALayer *)_searchTextInputLayer->_hostLayer setHidden:YES];
+        // Keep the original Launchpad background, loupe and clear artwork, but
+        // detach its remote text host so it cannot reappear when Dock toggles
+        // textFieldActive. AppKit owns all editable text and IME composition.
+        [(CALayer *)_searchTextInputLayer->_hostLayer removeFromSuperlayer];
         [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(_nativeSearchFieldDidChange:) name:LPNativeSearchValueNotification object:nil];
         [self addSublayer:_searchTextInputLayer];
 
@@ -496,7 +497,7 @@ static NSString * const LPNativeSearchValueNotification = @"com.mac.launchpad.na
         [_searchTextInputLayer setFrame:CGRectMake(searchX, searchY, 250.0, 25.0)];
         [[NSNotificationCenter defaultCenter] postNotificationName:LPNativeSearchLayoutNotification
                                                             object:nil
-                                                          userInfo:@{@"frame": [NSValue valueWithRect:NSRectFromCGRect(_searchTextInputLayer.frame)]}];
+                                                          userInfo:@{@"layer": _searchTextInputLayer}];
         ECDisableActionsEnd(disable);
     } else {
         os_log_error(OS_LOG_DEFAULT, "Layer bounds is too small to layout correctly (%f, %f) - (%f, %f).",
