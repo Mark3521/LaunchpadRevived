@@ -343,9 +343,7 @@ static void LPEncodeLayerTreeToFile(CALayer *layer, const char *path) {
 @implementation Springboard
 
 - (BOOL)showsDock {
-    // Match Apple's LPSpringboard: keep the real Dock visible while Launchpad is shown,
-    // including when the previous app occupied a native full-screen Space.
-    return YES;
+    return NO;
 }
 
 - (void)start {
