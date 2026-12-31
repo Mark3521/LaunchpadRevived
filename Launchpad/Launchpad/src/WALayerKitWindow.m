@@ -563,40 +563,22 @@ static CGRect CGSGlobalToAppKitRect(CGRect cgRect) {
 
 - (void)_updateNativeSearchFieldLayout:(NSNotification *)notification {
     if (_isDragOverlay || !_hostView) return;
-    NSValue *value = notification.userInfo[@"frame"];
-    if (![value isKindOfClass:[NSValue class]]) return;
     CALayer *searchLayer = notification.userInfo[@"layer"];
     if (![searchLayer isKindOfClass:[CALayer class]]) return;
-    // ECSBLayer is nested inside the hosted Launchpad layer tree. Convert the
-    // search field's bounds into the window root layer before placing the AppKit
-    // editor; using searchLayer.frame directly only gives parent-local coordinates.
-    CGRect frame = [_rootLayer convertRect:searchLayer.bounds fromLayer:searchLayer];
-    // Keep the native editor between the original Launchpad magnifier and clear glyph.
-    frame.origin.x += 27.0;
-    frame.size.width = MAX(40.0, frame.size.width - 54.0);
-    frame.origin.y += 1.0;
-    frame.size.height = MAX(18.0, frame.size.height - 2.0);
 
+    // Replace the old Launchpad control with a standard AppKit search field.
+    // Use the original control's full frame; NSSearchField draws its own bezel,
+    // loupe and clear button and owns all text/IME interaction.
+    NSRect frame = NSRectFromCGRect([_rootLayer convertRect:searchLayer.bounds fromLayer:searchLayer]);
     if (!_nativeSearchField) {
-        // NSTextField provides AppKit's complete input-method/field-editor pipeline
-        // without drawing a second search icon or clear button over Launchpad's art.
-        _nativeSearchField = [[NSTextField alloc] initWithFrame:frame];
-        // NSTextField is non-editable by default. Without explicitly enabling
-        // editing, AppKit can route keyboard activity inconsistently and the
-        // field editor will not render the typed string even though Launchpad's
-        // legacy search observer may still receive key events.
+        _nativeSearchField = [[NSSearchField alloc] initWithFrame:frame];
         _nativeSearchField.editable = YES;
         _nativeSearchField.selectable = YES;
-        _nativeSearchField.bordered = NO;
-        _nativeSearchField.bezeled = NO;
-        _nativeSearchField.drawsBackground = NO;
-        _nativeSearchField.focusRingType = NSFocusRingTypeNone;
-        _nativeSearchField.textColor = [NSColor whiteColor];
-        _nativeSearchField.font = [NSFont systemFontOfSize:16.0 weight:NSFontWeightRegular];
-        _nativeSearchField.placeholderString = @"";
         _nativeSearchField.cell.usesSingleLineMode = YES;
         _nativeSearchField.cell.scrollable = YES;
+        ((NSSearchFieldCell *)_nativeSearchField.cell).sendsSearchStringImmediately = YES;
         _nativeSearchField.continuous = YES;
+        _nativeSearchField.placeholderString = NSLocalizedString(@"Search", nil);
         _nativeSearchField.target = self;
         _nativeSearchField.action = @selector(_nativeSearchFieldChanged:);
         _nativeSearchField.delegate = (id<NSTextFieldDelegate>)self;
