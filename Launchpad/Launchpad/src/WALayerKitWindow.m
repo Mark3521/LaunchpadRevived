@@ -618,10 +618,10 @@ static CGRect CGSGlobalToAppKitRect(CGRect cgRect) {
 - (BOOL)_shouldRouteKeyEventToNativeSearchField:(NSEvent *)event {
     if (_isDragOverlay || !_nativeSearchField || !_orderedOn) return NO;
     if (event.type != NSEventTypeKeyDown && event.type != NSEventTypeKeyUp) return NO;
-    // Keep Launchpad's established Return/Escape/Tab and Cmd shortcuts intact.
+    // Keep Launchpad's established Return/Escape/Tab and Cmd+Q handling intact.
     if (event.keyCode == 36 || event.keyCode == 76 || event.keyCode == 53 || event.keyCode == 48) return NO;
+    if ((event.modifierFlags & NSEventModifierFlagCommand) && event.keyCode == 12 /* Q */) return NO;
     NSEventModifierFlags modifiers = event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl);
-    if (modifiers == (NSEventModifierFlagCommand | NSEventModifierFlagControl)) return NO;
     BOOL active = [self _nativeSearchFieldIsFirstResponder];
     if (!active && event.type == NSEventTypeKeyDown && modifiers == 0) {
         NSString *characters = event.charactersIgnoringModifiers;
