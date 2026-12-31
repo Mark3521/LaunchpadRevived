@@ -9,6 +9,9 @@
 #import <dlfcn.h>
 #import <time.h>
 
+static NSString * const LPNativeSearchLayoutNotification = @"com.mac.launchpad.nativeSearchLayout";
+static NSString * const LPNativeSearchValueNotification = @"com.mac.launchpad.nativeSearchValue";
+
 typedef uint32_t (*LPCGSMainConnectionIDFn)(void);
 typedef int32_t (*LPSLSSetMenuBarSystemOverrideAlphaFn)(uint32_t cid, uint64_t spaceID, float alpha);
 typedef int32_t (*LPSLSResetMenuBarSystemOverrideAlphasFn)(uint32_t cid);
@@ -93,6 +96,8 @@ static void LPResetSystemMenuBarAlpha(void) {
 - (BOOL)_isExternalDockDragDeletable;
 - (void)_handleExternalDockDragMoved;
 - (void)_handleExternalDockDragEndedWithOperation:(NSDragOperation)operation;
+- (BOOL)_shouldRouteKeyEventToNativeSearchField:(NSEvent *)event;
+- (BOOL)_isNativeSearchFieldHitByEvent:(NSEvent *)event;
 @end
 
 static BOOL LPIsDockAppSwitcherVisible(void) {
@@ -197,7 +202,13 @@ static BOOL LPIsDockAppSwitcherVisible(void) {
                 return;
             }
         }
-        // Dispatch directly to Launchpad without calling [super sendEvent:] so AppKit never beeps on unhandled keystrokes
+        // Let AppKit's normal responder/input-method pipeline handle text editing once the
+        // native Launchpad search field is active (or when the user starts typing).
+        if ([self.waWindow _shouldRouteKeyEventToNativeSearchField:event]) {
+            [super sendEvent:event];
+            return;
+        }
+        // Preserve Dock's original key handling for Launchpad navigation and commands.
         [self.waWindow _dispatchAppKitEvent:event];
         return;
     }
@@ -213,7 +224,9 @@ static BOOL LPIsDockAppSwitcherVisible(void) {
         t == NSEventTypeBeginGesture ||
         t == NSEventTypeEndGesture ||
         t == NSEventTypeGesture) {
-        [self.waWindow _dispatchAppKitEvent:event];
+        if (![self.waWindow _isNativeSearchFieldHitByEvent:event]) {
+            [self.waWindow _dispatchAppKitEvent:event];
+        }
     }
 }
 
@@ -384,6 +397,7 @@ static CGRect CGSGlobalToAppKitRect(CGRect cgRect) {
     BOOL _inEventDispatch;
     NSDraggingSession *_activeExternalDragSession;
     BOOL _externalDragDeletable;
+    NSSearchField *_nativeSearchField;
     NSDragOperation _lastExternalDragOperation;
     NSURL *_pendingExternalDragURL;
     BOOL _pendingExternalDragDeletable;
@@ -460,6 +474,8 @@ static CGRect CGSGlobalToAppKitRect(CGRect cgRect) {
         _hostView.layer = _rootLayer;
         _hostView.wantsLayer = YES;
         _nsWindow.contentView = _hostView;
+        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(_updateNativeSearchFieldLayout:) name:LPNativeSearchLayoutNotification object:nil];
+        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(_updateNativeSearchFieldValue:) name:LPNativeSearchValueNotification object:nil];
         _currentMenuBarAlpha = 1.0f;
 
         [self _setInternalWID:(unsigned int)_nsWindow.windowNumber];
@@ -543,7 +559,96 @@ static CGRect CGSGlobalToAppKitRect(CGRect cgRect) {
     }
 }
 
+
+
+- (void)_updateNativeSearchFieldLayout:(NSNotification *)notification {
+    if (_isDragOverlay || !_hostView) return;
+    NSValue *value = notification.userInfo[@"frame"];
+    if (![value isKindOfClass:[NSValue class]]) return;
+    NSRect frame = value.rectValue;
+    // Keep the native editor between the existing magnifier and cancel glyphs.
+    frame.origin.x += 27.0;
+    frame.size.width = MAX(40.0, frame.size.width - 54.0);
+    frame.origin.y += 1.0;
+    frame.size.height = MAX(18.0, frame.size.height - 2.0);
+
+    if (!_nativeSearchField) {
+        _nativeSearchField = [[NSSearchField alloc] initWithFrame:frame];
+        _nativeSearchField.bordered = NO;
+        _nativeSearchField.bezeled = NO;
+        _nativeSearchField.drawsBackground = NO;
+        _nativeSearchField.focusRingType = NSFocusRingTypeNone;
+        _nativeSearchField.textColor = [NSColor whiteColor];
+        _nativeSearchField.font = [NSFont systemFontOfSize:16.0 weight:NSFontWeightRegular];
+        _nativeSearchField.placeholderString = @"";
+        _nativeSearchField.cell.usesSingleLineMode = YES;
+        _nativeSearchField.cell.scrollable = YES;
+        _nativeSearchField.cell.sendsSearchStringImmediately = YES;
+        _nativeSearchField.continuous = YES;
+        _nativeSearchField.target = self;
+        _nativeSearchField.action = @selector(_nativeSearchFieldChanged:);
+        [_hostView addSubview:_nativeSearchField];
+    }
+    _nativeSearchField.frame = frame;
+}
+
+- (void)_updateNativeSearchFieldValue:(NSNotification *)notification {
+    if (!_nativeSearchField || _isDragOverlay) return;
+    NSString *value = notification.userInfo[@"value"];
+    if (![value isKindOfClass:[NSString class]]) value = @"";
+    if (![_nativeSearchField.stringValue isEqualToString:value]) {
+        _nativeSearchField.stringValue = value;
+    }
+}
+
+- (void)_nativeSearchFieldChanged:(id)sender {
+    NSSearchField *field = (NSSearchField *)sender;
+    [[NSNotificationCenter defaultCenter] postNotificationName:LPNativeSearchValueNotification
+                                                        object:nil
+                                                      userInfo:@{@"value": field.stringValue ?: @""}];
+}
+
+- (BOOL)_nativeSearchFieldIsFirstResponder {
+    if (!_nativeSearchField || !_nsWindow) return NO;
+    if (_nsWindow.firstResponder == _nativeSearchField) return YES;
+    NSTextView *editor = (NSTextView *)[_nsWindow fieldEditor:NO forObject:_nativeSearchField];
+    return editor && _nsWindow.firstResponder == editor;
+}
+
+- (BOOL)_shouldRouteKeyEventToNativeSearchField:(NSEvent *)event {
+    if (_isDragOverlay || !_nativeSearchField || !_orderedOn) return NO;
+    if (event.type != NSEventTypeKeyDown && event.type != NSEventTypeKeyUp) return NO;
+    // Keep Launchpad's established Return/Escape/Tab and Cmd shortcuts intact.
+    if (event.keyCode == 36 || event.keyCode == 76 || event.keyCode == 53 || event.keyCode == 48) return NO;
+    NSEventModifierFlags modifiers = event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl);
+    if (modifiers == (NSEventModifierFlagCommand | NSEventModifierFlagControl)) return NO;
+    BOOL active = [self _nativeSearchFieldIsFirstResponder];
+    if (!active && event.type == NSEventTypeKeyDown && modifiers == 0) {
+        NSString *characters = event.charactersIgnoringModifiers;
+        if (characters.length > 0) {
+            unichar first = [characters characterAtIndex:0];
+            if (![[NSCharacterSet controlCharacterSet] characterIsMember:first]) {
+                [_nsWindow makeFirstResponder:_nativeSearchField];
+                active = YES;
+            }
+        }
+    }
+    return active;
+}
+
+- (BOOL)_isNativeSearchFieldHitByEvent:(NSEvent *)event {
+    if (!_nativeSearchField || event.window != _nsWindow) return NO;
+    NSView *hit = [_hostView hitTest:event.locationInWindow];
+    for (NSView *view = hit; view; view = view.superview) {
+        if (view == _nativeSearchField) return YES;
+        if (view == _hostView) break;
+    }
+    return NO;
+}
+
 - (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self name:LPNativeSearchLayoutNotification object:nil];
+    [[NSNotificationCenter defaultCenter] removeObserver:self name:LPNativeSearchValueNotification object:nil];
     [self _cancelMenuBarAnimTimer];
     BOOL resetMenuBar = _ownsMenuBarAlpha;
     LPFullscreenOverlayWindow *win = _nsWindow;

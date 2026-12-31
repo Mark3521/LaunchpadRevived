@@ -8,6 +8,9 @@
 #import "LaunchpadMaster.h"
 #import <objc/message.h>
 
+static NSString * const LPNativeSearchLayoutNotification = @"com.mac.launchpad.nativeSearchLayout";
+static NSString * const LPNativeSearchValueNotification = @"com.mac.launchpad.nativeSearchValue";
+
 @implementation ECSBLayer
 
 + (void)calculateIconSize:(unsigned long long *)iconSize
@@ -105,6 +108,10 @@
         CGColorRelease(white);
         [_searchTextInputLayer setEventDelegate:self];
         [_searchTextInputLayer addObserver:self forKeyPath:@"stringValue" options:0 context:NULL];
+        // The original CALayer remains responsible for the Launchpad search artwork,
+        // while AppKit owns the editable text and input-method composition.
+        [(CALayer *)_searchTextInputLayer->_hostLayer setHidden:YES];
+        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(_nativeSearchFieldDidChange:) name:LPNativeSearchValueNotification object:nil];
         [self addSublayer:_searchTextInputLayer];
 
         _numberOfColumnsPerPage = 7;
@@ -120,6 +127,7 @@
     if (_noResultsContainerLayer) {
         [_noResultsContainerLayer removeFromSuperlayer];
     }
+    [[NSNotificationCenter defaultCenter] removeObserver:self name:LPNativeSearchValueNotification object:nil];
     if (_searchTextInputLayer) {
         [_searchTextInputLayer removeObserver:self forKeyPath:@"stringValue"];
         [_searchTextInputLayer removeFromSuperlayer];
@@ -136,10 +144,19 @@
     if (_searchString == searchString && [_searchString isEqualToString:searchString]) {
         return;
     }
-    _searchString = searchString;
+    _searchString = [searchString copy] ?: @"";
     _searchStringBeingSet = YES;
-    [_searchTextInputLayer setStringValue:searchString];
+    [_searchTextInputLayer setStringValue:_searchString];
     _searchStringBeingSet = NO;
+    [[NSNotificationCenter defaultCenter] postNotificationName:LPNativeSearchValueNotification
+                                                        object:nil
+                                                      userInfo:@{@"value": _searchString}];
+}
+
+- (void)_nativeSearchFieldDidChange:(NSNotification *)notification {
+    NSString *value = notification.userInfo[@"value"];
+    if (![value isKindOfClass:[NSString class]]) value = @"";
+    [self setSearchString:value];
 }
 
 - (void)setScrollValue:(double)scrollValue {
@@ -477,6 +494,9 @@
         [_controlLayer setFrame:CGRectMake(0.0, ctrlY, bounds.size.width, 15.0)];
         [_controlLayer layout];
         [_searchTextInputLayer setFrame:CGRectMake(searchX, searchY, 250.0, 25.0)];
+        [[NSNotificationCenter defaultCenter] postNotificationName:LPNativeSearchLayoutNotification
+                                                            object:nil
+                                                          userInfo:@{@"frame": [NSValue valueWithRect:NSRectFromCGRect(_searchTextInputLayer.frame)]}];
         ECDisableActionsEnd(disable);
     } else {
         os_log_error(OS_LOG_DEFAULT, "Layer bounds is too small to layout correctly (%f, %f) - (%f, %f).",
