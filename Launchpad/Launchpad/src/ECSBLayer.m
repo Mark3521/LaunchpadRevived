@@ -108,10 +108,11 @@ static NSString * const LPNativeSearchValueNotification = @"com.mac.launchpad.na
         CGColorRelease(white);
         [_searchTextInputLayer setEventDelegate:self];
         [_searchTextInputLayer addObserver:self forKeyPath:@"stringValue" options:0 context:NULL];
-        // Keep the original Launchpad background, loupe and clear artwork, but
-        // detach its remote text host so it cannot reappear when Dock toggles
-        // textFieldActive. AppKit owns all editable text and IME composition.
+        // Keep the old layer only as an invisible geometry/state bridge for
+        // existing Launchpad search and navigation logic. The native NSSearchField
+        // completely replaces its visual appearance and text editing.
         [(CALayer *)_searchTextInputLayer->_hostLayer removeFromSuperlayer];
+        [_searchTextInputLayer setHidden:YES];
         [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(_nativeSearchFieldDidChange:) name:LPNativeSearchValueNotification object:nil];
         [self addSublayer:_searchTextInputLayer];
 
