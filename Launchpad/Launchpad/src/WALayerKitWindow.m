@@ -367,9 +367,17 @@ static CGRect CGSGlobalToAppKitRect(CGRect cgRect) {
                       cgRect.size.height);
 }
 
-// macOS handles four-/five-finger horizontal navigation at the session level.
-// While Launchpad is visible, swallow the private navigation-gesture event (type 16)
-// before Mission Control can turn it into a Space switch.
+// macOS routes trackpad Space navigation through the private Dock Control event.
+// kCGSEventDockControl (30) carries kIOHIDEventTypeDockSwipe (23); field 123
+// identifies the swipe axis (1 = horizontal / Spaces, 2 = vertical / Mission Control).
+enum {
+    LPKCGSEventDockControl = 30,
+    LPKCGEventGestureHIDType = 110,
+    LPKCGEventGestureSwipeMotion = 123,
+    LPKIOHIDEventTypeDockSwipe = 23,
+    LPKCGGestureMotionHorizontal = 1
+};
+
 static CGEventRef LPLaunchpadGestureEventTapCallback(CGEventTapProxy proxy,
                                                       CGEventType type,
                                                       CGEventRef event,
@@ -379,9 +387,11 @@ static CGEventRef LPLaunchpadGestureEventTapCallback(CGEventTapProxy proxy,
     if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
         return event;
     }
-    if (type == (CGEventType)29 && window && gActiveSpringboard && [gActiveSpringboard visible]) {
-        int64_t gestureType = CGEventGetIntegerValueField(event, (CGEventField)0x6e);
-        if (gestureType == 16) {
+    if (type == (CGEventType)LPKCGSEventDockControl &&
+        window && gActiveSpringboard && [gActiveSpringboard visible]) {
+        int64_t hidType = CGEventGetIntegerValueField(event, (CGEventField)LPKCGEventGestureHIDType);
+        int64_t motion = CGEventGetIntegerValueField(event, (CGEventField)LPKCGEventGestureSwipeMotion);
+        if (hidType == LPKIOHIDEventTypeDockSwipe && motion == LPKCGGestureMotionHorizontal) {
             return NULL;
         }
     }
@@ -610,7 +620,7 @@ static CGEventRef LPLaunchpadGestureEventTapCallback(CGEventTapProxy proxy,
 
 - (void)_startLaunchpadGestureEventTap {
     if (_isDragOverlay || _launchpadGestureEventTap) return;
-    CGEventMask mask = CGEventMaskBit((CGEventType)29);
+    CGEventMask mask = CGEventMaskBit((CGEventType)LPKCGSEventDockControl);
     _launchpadGestureEventTap = CGEventTapCreate(kCGSessionEventTap,
                                                   kCGHeadInsertEventTap,
                                                   kCGEventTapOptionDefault,
